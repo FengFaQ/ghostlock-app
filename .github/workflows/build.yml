@@ -54,7 +54,8 @@ jobs:
 
       - name: Run native host tests (SPRoot handoff)
         run: |
-          make -C src native-host-tests -j$(nproc)
+          # Host CI is x86_64: skip tcp_zerocopy_route_test which embeds ARM64 'yield' asm.
+          make -C src -j$(nproc)             ../build/host-test/runtime_paths_test             ../build/host-test/handoff_probe_test             ../build/host-test/profile_binary_test             ../build/host-test/route_catalog_test             ../build/host-test/backend_contract_test
           make -C src host-attack-dataflow-test
 
       - name: Run Android unit tests
