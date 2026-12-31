@@ -23,6 +23,12 @@ class KsudLibraryTest {
 
     /** Minimal ELF::ET_DYN with one PT_INTERP program header. */
     private fun elf(withInterpreter: Boolean, size: Long): File {
+        val file = File(directory, "lib${System.nanoTime()}.so")
+        file.writeBytes(elfBytes(withInterpreter, size))
+        return file
+    }
+
+    private fun elfBytes(withInterpreter: Boolean, size: Long): ByteArray {
         val headerSize = 64
         val entrySize = 56
         val entries = 2
@@ -42,9 +48,7 @@ class KsudLibraryTest {
         ByteBuffer.wrap(bytes, headerSize, 4).order(order).putInt(1)
         ByteBuffer.wrap(bytes, headerSize + entrySize, 4).order(order)
             .putInt(if (withInterpreter) 3 else 1)
-        val file = File(directory, "lib${System.nanoTime()}.so")
-        file.writeBytes(bytes)
-        return file
+        return bytes
     }
 
     @Test
@@ -75,6 +79,13 @@ class KsudLibraryTest {
     @Test
     fun `large non-ELF file is not mistaken for ksud`() {
         File(directory, "libaudio_asset.so").writeBytes(ByteArray(4_000_000) { 0x41 })
+        assertNull(KsudLibrary.find(directory))
+    }
+
+    @Test
+    fun `SPRoot libapd is not reported as ksud`() {
+        val apd = File(directory, KsudLibrary.SPROOT_APD_NAME)
+        apd.writeBytes(elfBytes(withInterpreter = true, size = 2_200_000))
         assertNull(KsudLibrary.find(directory))
     }
 

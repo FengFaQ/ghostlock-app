@@ -94,14 +94,35 @@ namespace ghostlock::session {
         return opened ? (loaded || failed) : false;
     }
 
+    bool scan_sproot_log(std::string_view path, bool &ready, bool &failed) noexcept {
+        std::array < char, kKsuLogPathMax > resolved{};
+        snprintf(resolved.data(), resolved.size(), "%.*s", static_cast<int32_t>(path.size()),
+                 path.data());
+        const bool opened = for_each_line(resolved.data(), [&](std::string_view line) {
+            if (line.contains("[+] SPRoot ready")) {
+                ready = true;
+            }
+            if (line.contains("[!] SPRoot handoff failed")) {
+                failed = true;
+            }
+        });
+        return opened ? (ready || failed) : false;
+    }
+
     HandoffProbeResult handoff_probe_run(const HandoffPollPolicy &policy,
                                          std::string_view ksu_log_path) noexcept {
         HandoffProbeResult result;
 
         for (uint32_t i = 0;
-             i < policy.module_poll_attempts &&
-             !(result.module_visible = kernelsu_module_visible()); i++) {
-            usleep(policy.module_poll_interval_ms * 1000U);
+             i < policy.module_poll_attempts && !result.module_visible; i++) {
+            scan_sproot_log(ksu_log_path, result.sproot_log_ready, result.sproot_log_failed);
+            if (result.sproot_log_ready || result.sproot_log_failed) {
+                break;
+            }
+            result.module_visible = kernelsu_module_visible();
+            if (!result.module_visible) {
+                usleep(policy.module_poll_interval_ms * 1000U);
+            }
         }
 
         /* untrusted_app loses /proc/modules once enforcing is restored, so poll
@@ -110,15 +131,20 @@ namespace ghostlock::session {
      * markers can never satisfy this poll. */
         for (uint32_t i = 0;
              i < policy.log_poll_attempts &&
-             !(result.ksu_log_loaded || result.ksu_log_failed); i++) {
+             !(result.ksu_log_loaded || result.ksu_log_failed ||
+               result.sproot_log_ready || result.sproot_log_failed); i++) {
             scan_ksu_log(ksu_log_path, result.ksu_log_loaded, result.ksu_log_failed);
-            if (!(result.ksu_log_loaded || result.ksu_log_failed)) {
+            scan_sproot_log(ksu_log_path, result.sproot_log_ready, result.sproot_log_failed);
+            if (!(result.ksu_log_loaded || result.ksu_log_failed ||
+                  result.sproot_log_ready || result.sproot_log_failed)) {
                 usleep(policy.log_poll_interval_ms * 1000U);
             }
         }
 
+        /* SPRoot restores SELinux enforcing itself before writing its ready
+         * marker; poll for the same post-restore result. */
         for (uint32_t i = 0;
-             result.ksu_log_loaded && !result.enforce_ok &&
+             (result.ksu_log_loaded || result.sproot_log_ready) && !result.enforce_ok &&
              i < policy.enforce_poll_attempts; i++) {
             result.enforce_ok = read_enforce_enforcing();
             if (!result.enforce_ok) {

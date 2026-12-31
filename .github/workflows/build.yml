@@ -52,6 +52,14 @@ jobs:
           cargo test --release --features http
           cargo build --release --features http
 
+      - name: Run native host tests (SPRoot handoff)
+        run: |
+          make -C src native-host-tests -j$(nproc)
+          make -C src host-attack-dataflow-test
+
+      - name: Run Android unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
@@ -74,8 +82,8 @@ jobs:
         run: rustup toolchain link ondk "${{ runner.temp }}/ondk/toolchains/rust"
 
       - name: Decode Android signing key
-        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-        run: echo ${{ secrets.SIGNING_KEY }} | base64 -d > keystore.jks
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.SIGNING_KEY != '' }}
+        run: echo "${{ secrets.SIGNING_KEY }}" | base64 -d > keystore.jks
 
       - name: Build Ghostlock binary
         run: |
@@ -360,3 +368,36 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           BOT_API_LINK: ${{ secrets.BOT_API_LINK }}
         run: bash .github/scripts/post_telegram.sh
+
+  publish-sproot-adapt:
+    name: Publish SPRoot-adapted APK Release
+    needs: [build-apk]
+    runs-on: ubuntu-latest
+    if: ${{ success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: GhostLock-release
+          path: dist
+          skip-decompress: true
+
+      - name: Rename APK and checksum
+        run: |
+          mv dist/GhostLock-release.apk dist/GhostLock-SPRoot-adapt.apk
+          cd dist && sha256sum GhostLock-SPRoot-adapt.apk > SHA256SUMS.txt
+
+      - name: Create or update sproot-adapt release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view sproot-adapt >/dev/null 2>&1; then
+            gh release create sproot-adapt --target "${{ github.sha }}" --prerelease \
+              --title "GhostLock for SPRoot (sproot-adapt)" \
+              --notes "GhostLock fork adapted for SPRoot temporary-root handoff (sproot-handoff). See SHA256SUMS.txt."
+          else
+            gh release edit sproot-adapt --target "${{ github.sha }}"
+          fi
+          gh release upload sproot-adapt dist/GhostLock-SPRoot-adapt.apk dist/SHA256SUMS.txt --clobber

@@ -522,7 +522,7 @@ private fun GhostlockManagerPickerSheet(
                     items(compatible, key = { it.packageName }) { candidate ->
                         ManagerPickerRow(
                             title = candidate.label,
-                            subtitle = candidate.packageName,
+                            subtitle = managerSubtitle(candidate),
                             icon = candidate,
                             selected = state.selectedManagerPackage == candidate.packageName,
                         ) { actions.onManagerSelected(candidate.packageName) }
@@ -554,6 +554,14 @@ private fun GhostlockManagerPickerSheet(
         },
     )
 }
+
+@Composable
+private fun managerSubtitle(candidate: ManagerScanner.Candidate): String =
+    if (candidate.kind == ManagerScanner.Kind.SPROOT) {
+        "${candidate.packageName} · ${stringResource(R.string.manager_sproot)}"
+    } else {
+        candidate.packageName
+    }
 
 @Composable
 private fun ManagerPickerRow(

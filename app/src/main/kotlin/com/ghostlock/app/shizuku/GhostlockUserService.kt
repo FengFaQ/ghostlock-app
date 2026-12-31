@@ -3,7 +3,6 @@ package com.ghostlock.app.shizuku
 import android.content.Context
 import android.os.Process
 import androidx.annotation.Keep
-import com.ghostlock.app.data.KsudLibrary
 import com.ghostlock.app.data.ManagerScanner
 import com.ghostlock.app.data.NativeProfileDocument
 import java.io.File
@@ -75,18 +74,13 @@ class GhostlockUserService(private val context: Context) : IGhostlockUserService
                 callback.onLog("<s> kernel: $release")
                 // Same resolution as the direct path: chosen manager first,
                 // then the built-ins. Native gets the path via GHOSTLOCK_KSUD.
-                // The ksud file name varies between managers, so the lookup is
-                // structural (KsudLibrary), not a `libksud.so` match.
+                // KernelSU-family ksud is matched structurally (KsudLibrary);
+                // SPRoot is matched by its libapd.so entry point.
                 val pm = context.packageManager
-                val ksudPath = ManagerScanner.resolvePackages(managerPackage)
-                    .asSequence()
-                    .map { pkg ->
-                        runCatching {
-                            KsudLibrary.find(File(pm.getApplicationInfo(pkg, 0).nativeLibraryDir))
-                        }.getOrNull()
-                    }
-                    .firstOrNull { it != null }
-                ksudPath?.let { callback.onLog("<s> ksud resolved: ${it.absolutePath}") }
+                val manager = ManagerScanner.resolveExecutable(pm, managerPackage)
+                manager?.let {
+                    callback.onLog("<s> ${it.kind.logName} resolved: ${it.file.absolutePath}")
+                }
                 val nativeLog = File(workDir, ".ghostlock_native.log")
                 // U01-S14: per-run KernelSU log so a previous run's markers can
                 // never satisfy the handoff probe; the native process receives
@@ -120,8 +114,8 @@ class GhostlockUserService(private val context: Context) : IGhostlockUserService
                         environment()["TMPDIR"] = workDir.absolutePath
                         environment()["HOME"] = workDir.absolutePath
                         environment()["GHOSTLOCK_KSU_LOG"] = ksuLog.absolutePath
-                        if (ksudPath != null) {
-                            environment()["GHOSTLOCK_KSUD"] = ksudPath.absolutePath
+                        if (manager != null) {
+                            environment()["GHOSTLOCK_KSUD"] = manager.file.absolutePath
                         }
                     }
                     .start()

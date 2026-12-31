@@ -40,6 +40,17 @@ namespace ghostlock::config {
         }
         return result;
     }
+
+    /* True when a manager daemon path names SPRoot (`libapd.so` packaged in
+     * its APK nativeLibraryDir or deployed as `/data/adb/apd`), never a
+     * KernelSU-family `ksud`. Mirrors the root script's case test. */
+    [[nodiscard]] inline bool is_sproot_manager_path(std::string_view path) {
+        const size_t slash = path.find_last_of('/');
+        const std::string_view base = slash == std::string_view::npos
+                                          ? path
+                                          : path.substr(slash + 1);
+        return base == "libapd.so" || base == "apd";
+    }
 } // namespace ghostlock::config
 
 #endif

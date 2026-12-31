@@ -81,6 +81,8 @@ static void runtime_config_init_paths(config::RuntimeConfig *config) {
      * escape ' so a quote in the path cannot break the script. */
     const char *ksud = getenv("GHOSTLOCK_KSUD");
     if (ksud && ksud[0]) {
+        config->sproot_manager =
+                ghostlock::config::is_sproot_manager_path(std::string_view(ksud));
         std::string escaped;
         for (const char *p = ksud; *p; p++) {
             if (*p == '\'') escaped += "'\\''";
@@ -99,6 +101,7 @@ int32_t ghostlock::config::RuntimeConfig::init() {
     root_script_path.clear();
     ksu_log_path.clear();
     ksud_path.clear();
+    sproot_manager = false;
     debug_dir.clear();
 
     runtime_config_init_cpus(this);
@@ -112,4 +115,5 @@ void ghostlock::config::RuntimeConfig::log() const {
     pr_info("cpu pair: main=%d consumer=%d\n", main_cpu, consumer_cpu);
     pr_info("runtime home=%s script=%s\n", home_dir.c_str(),
             root_script_path.c_str());
+    pr_info("runtime manager=%s\n", sproot_manager ? "sproot" : "ksu");
 }

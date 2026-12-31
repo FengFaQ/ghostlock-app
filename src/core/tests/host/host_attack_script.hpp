@@ -54,6 +54,8 @@ namespace ghostlock::host {
 
         /* Handoff probe result. */
         bool handoff_ready = true;
+        bool handoff_sproot = false;
+        bool handoff_failed = false;
 
         /* Recorded call order for assertions. */
         std::vector<std::string> calls{};

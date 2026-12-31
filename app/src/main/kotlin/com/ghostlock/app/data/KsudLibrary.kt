@@ -30,9 +30,15 @@ import java.nio.ByteOrder
  *
  * The bridges next to them are 9-250 KB; SukiSU's `libkptools.so` is the only
  * other executable one, at 248,616 bytes, so size still disambiguates.
+ *
+ * SPRoot's `libapd.so` is an executable ELF too, but it is not `ksud`: its
+ * `late-load --kmi` CLI loads KernelPatch, while SPRoot starts its own daemon
+ * through the temporary-root handoff. ManagerScanner handles that package
+ * separately and this lookup deliberately excludes `libapd.so`.
  */
 object KsudLibrary {
     const val CANONICAL_NAME = "libksud.so"
+    const val SPROOT_APD_NAME = "libapd.so"
 
     /**
      * Size floor for the structural match. Every measured ksud is >= 3.4 MB;
@@ -56,6 +62,7 @@ object KsudLibrary {
             ?: return null
         libs.firstOrNull { it.name == CANONICAL_NAME }?.let { return it }
         return libs.asSequence()
+            .filter { it.name != SPROOT_APD_NAME }
             .filter { it.length() >= MIN_STRUCTURAL_BYTES && hasInterpreter(it) }
             .maxByOrNull { it.length() }
     }

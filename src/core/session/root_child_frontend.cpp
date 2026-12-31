@@ -74,24 +74,38 @@ namespace ghostlock::session::frontend {
                 session::g_exploit_session.profile.handoff_enforce_poll_attempts();
         handoff_policy.enforce_poll_interval_ms =
                 session::g_exploit_session.profile.handoff_enforce_poll_interval_ms();
+        if (config::runtime_config_snapshot().sproot_manager) {
+            /* SPRoot never loads kernelsu.ko; give the SELinux policy fixup +
+             * deploy/daemon handoff script enough log-poll budget instead of
+             * waiting on module_poll_attempts. */
+            handoff_policy.module_poll_attempts = 0;
+            handoff_policy.log_poll_attempts = 360;
+            handoff_policy.log_poll_interval_ms = 500;
+        }
         const HandoffProbeResult handoff_result =
                 handoff_probe_run(handoff_policy, config::runtime_config_snapshot().ksu_log_path);
         if (handoff_result.enforce_ok)
             pr_info("enforce=1 (enforcing)\n");
-        else if (handoff_result.ksu_log_loaded)
+        else if (handoff_result.ksu_log_loaded || handoff_result.sproot_log_ready)
             pr_warning("enforce=0 (still permissive)\n");
-        const int32_t kernelsu_ready = handoff_result.ready() ? 1 : 0;
+        const int32_t handoff_ready = handoff_result.ready() ? 1 : 0;
 
-        /* Fixup: permissive, load_policy, late-load. Module init re-enforces;
-         * policy reload keeps it working after enforcing is back. */
-        if (kernelsu_ready)
+        /* Fixup: permissive, load_policy, late-load (KernelSU) or
+         * sproot-handoff (SPRoot). KernelSU module init re-enforces; SPRoot
+         * has no module, so its script restores enforcing after handoff. */
+        if (handoff_result.sproot_ready()) {
+            pr_success("SPRoot ready\n");
+        } else if (handoff_ready) {
             pr_success("KernelSU ready\n");
-        else if (handoff_result.ksu_log_failed)
+        } else if (handoff_result.sproot_log_failed) {
+            pr_warning("SPRoot handoff failed\n");
+        } else if (handoff_result.ksu_log_failed) {
             pr_warning("KernelSU module load failed\n");
-        else if (seccomp_ok)
-            pr_warning("temporary root ready; KernelSU module load pending\n");
-        else
-            pr_warning("temporary root ready; KernelSU module not loaded (W3 seccomp clear failed)\n");
+        } else if (seccomp_ok) {
+            pr_warning("temporary root ready; manager handoff pending\n");
+        } else {
+            pr_warning("temporary root ready; manager handoff not completed (W3 seccomp clear failed)\n");
+        }
         return StageResult::Done;
     }
 } // namespace ghostlock::session::frontend

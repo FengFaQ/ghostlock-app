@@ -31,6 +31,7 @@ class ManagerScannerTest {
                 "com.resukisu.resukisu",
                 "org.bakasu.bakasu",
                 "com.kowx712.supermanager",
+                "com.sproot.manager",
             ),
             ManagerScanner.resolvePackages("me.weishu.kernelsu"),
         )
@@ -40,6 +41,11 @@ class ManagerScannerTest {
     fun `builtin list covers SukiSU Ultra and its PR build`() {
         assertTrue("com.sukisu.ultra" in ManagerScanner.BUILTIN)
         assertTrue("com.sukisu.ultra.pr" in ManagerScanner.BUILTIN)
+    }
+
+    @Test
+    fun `builtin list includes SPRoot manager`() {
+        assertTrue(ManagerScanner.SPROOT_PACKAGE in ManagerScanner.BUILTIN)
     }
 
     @Test
@@ -62,5 +68,19 @@ class ManagerScannerTest {
             listOf("me.weishu.kernelsu", "m.app", "a.app", "z.app"),
             sorted.map { it.packageName },
         )
+    }
+
+    @Test
+    fun `SPRoot resolves libapd without treating it as ksud`() {
+        val dir = java.nio.file.Files.createTempDirectory("ghostlock-sproot").toFile()
+        try {
+            val apd = java.io.File(dir, KsudLibrary.SPROOT_APD_NAME).apply { writeText("stub") }
+            val resolved = ManagerScanner.findExecutable(ManagerScanner.SPROOT_PACKAGE, dir.absolutePath)
+            assertEquals(apd, resolved?.file)
+            assertEquals(ManagerScanner.Kind.SPROOT, resolved?.kind)
+            assertEquals(null, ManagerScanner.findExecutable("custom.pkg", dir.absolutePath))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

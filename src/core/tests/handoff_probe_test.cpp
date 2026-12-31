@@ -1,4 +1,4 @@
-/* Host fixed-vector test for the KernelSU handoff probes. Locks the legacy
+/* Host fixed-vector test for the KernelSU/SPRoot handoff probes. Locks the
  * marker matching and the poll-policy short circuits; the enforce path is a
  * real syscall and is only checked when the host exposes the file. */
 
@@ -75,6 +75,36 @@ int32_t main(void) {
     assert(ghostlock::session::scan_ksu_log(both_dir.log_path, loaded, failed));
     assert(loaded && failed);
 
+    /* SPRoot uses an explicit ready marker, not a KernelSU module marker. */
+    bool ready = false;
+    bool sproot_failed = false;
+    TempLogDir sproot_ready_dir = make_temp_log_dir(
+        "[*] sproot-handoff daemon=/data/app/.../libapd.so\n[+] SPRoot ready\n");
+    assert(ghostlock::session::scan_sproot_log(sproot_ready_dir.log_path,
+                                               ready, sproot_failed));
+    assert(ready && !sproot_failed);
+    TempLogDir sproot_failed_dir = make_temp_log_dir(
+        "[!] SPRoot handoff failed: exit=1\n");
+    ready = false;
+    sproot_failed = false;
+    assert(ghostlock::session::scan_sproot_log(sproot_failed_dir.log_path,
+                                               ready, sproot_failed));
+    assert(!ready && sproot_failed);
+    TempLogDir sproot_enforce_failed_dir = make_temp_log_dir(
+        "[+] SPRoot ready\n[!] SELinux enforce restore failed after SPRoot handoff\n");
+    ready = false;
+    sproot_failed = false;
+    assert(ghostlock::session::scan_sproot_log(sproot_enforce_failed_dir.log_path,
+                                               ready, sproot_failed));
+    /* Enforce restore failure is reported through the enforce poll, not as a
+     * handoff failure: the daemon did start. */
+    assert(ready && !sproot_failed);
+    /* A KernelSU marker alone must not satisfy SPRoot readiness. */
+    ready = false;
+    sproot_failed = false;
+    assert(!ghostlock::session::scan_sproot_log(loaded_dir.log_path, ready, sproot_failed));
+    assert(!ready && !sproot_failed);
+
     /* A zero policy performs no poll and no sleep. */
     ghostlock::session::HandoffPollPolicy idle_policy;
     idle_policy.module_poll_attempts = 0;
@@ -83,7 +113,8 @@ int32_t main(void) {
     const ghostlock::session::HandoffProbeResult idle =
             handoff_probe_run(idle_policy, loaded_dir.log_path);
     assert(!idle.module_visible && !idle.ksu_log_loaded &&
-           !idle.ksu_log_failed && !idle.enforce_ok && !idle.ready());
+           !idle.ksu_log_failed && !idle.enforce_ok && !idle.sproot_log_ready &&
+           !idle.sproot_log_failed && !idle.ready());
 
     /* The log marker wins without any module visibility, and the default
    * enforce cadence probes once. */
@@ -103,16 +134,31 @@ int32_t main(void) {
         assert(probe.enforce_ok);
     }
 
+    /* SPRoot's log marker reports SPRoot readiness, not KernelSU readiness. */
+    const ghostlock::session::HandoffProbeResult sproot_probe =
+            handoff_probe_run(policy, sproot_ready_dir.log_path);
+    assert(!sproot_probe.ksu_log_loaded && !sproot_probe.ksu_log_failed);
+    assert(sproot_probe.sproot_log_ready && !sproot_probe.sproot_log_failed);
+    assert(sproot_probe.sproot_ready() && sproot_probe.ready());
+    const ghostlock::session::HandoffProbeResult sproot_failure =
+            handoff_probe_run(policy, sproot_failed_dir.log_path);
+    assert(sproot_failure.sproot_log_failed && !sproot_failure.sproot_log_ready);
+    assert(sproot_failure.failed() && !sproot_failure.ready());
+
     /* A missing per-run log leaves the log probes false. */
     const ghostlock::session::HandoffProbeResult missing = handoff_probe_run(
         policy, "/nonexistent-home/.ghostlock_ksu.log");
-    assert(!missing.ksu_log_loaded && !missing.ksu_log_failed);
+    assert(!missing.ksu_log_loaded && !missing.ksu_log_failed &&
+           !missing.sproot_log_ready && !missing.sproot_log_failed);
     assert(!missing.ready());
 
     remove_temp_log_dir(loaded_dir);
     remove_temp_log_dir(already_dir);
     remove_temp_log_dir(failed_dir);
     remove_temp_log_dir(both_dir);
+    remove_temp_log_dir(sproot_ready_dir);
+    remove_temp_log_dir(sproot_failed_dir);
+    remove_temp_log_dir(sproot_enforce_failed_dir);
 
     puts("handoff_probe_test: ok");
     return 0;

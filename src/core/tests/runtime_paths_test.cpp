@@ -30,6 +30,16 @@ int32_t main(void) {
     assert(script.size() <=
            config::kRootScriptPathCapacity - 1);
 
+    /* SPRoot is selected only by its apd/libapd.so basename. */
+    assert(config::is_sproot_manager_path(
+        "/data/app/~~x/com.sproot.manager-y/lib/arm64/libapd.so"));
+    assert(config::is_sproot_manager_path("/data/adb/apd"));
+    assert(!config::is_sproot_manager_path(
+        "/data/app/~~x/me.weishu.kernelsu-y/lib/arm64/libksud.so"));
+    assert(!config::is_sproot_manager_path("/data/adb/ksu/bin/ksud"));
+    assert(!config::is_sproot_manager_path("apd-helper"));
+    assert(!config::is_sproot_manager_path(""));
+
     puts("runtime_paths_test: ok");
     return 0;
 }

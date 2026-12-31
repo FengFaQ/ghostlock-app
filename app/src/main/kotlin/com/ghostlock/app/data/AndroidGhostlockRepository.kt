@@ -593,8 +593,12 @@ class AndroidGhostlockRepository(context: Context) : GhostlockRepository {
         return try {
             val binary = File(appContext.applicationInfo.nativeLibraryDir, binaryName)
             require(binary.isFile) { "missing native binary: ${binary.absolutePath}" }
-            val ksud = resolveKsudPath(onLog)
-            if (ksud != null) onLog("<k> ksud ready: ${ksud.absolutePath}") else onLog("<k> warning: ksud not found")
+            val manager = resolveManagerExecutable(onLog)
+            if (manager != null) {
+                onLog("<k> ${manager.kind.logName} ready: ${manager.file.absolutePath}")
+            } else {
+                onLog("<k> warning: manager executable not found")
+            }
             // U01-S14: a per-run KernelSU log path so a previous run's markers
             // can never satisfy the handoff probe; passed to the native process.
             val ksuLog = File(workDir, ksuLogName(System.currentTimeMillis()))
@@ -670,7 +674,7 @@ class AndroidGhostlockRepository(context: Context) : GhostlockRepository {
                     environment()["TMPDIR"] = workDir.absolutePath
                     environment()["HOME"] = workDir.absolutePath
                     environment()["GHOSTLOCK_KSU_LOG"] = ksuLog.absolutePath
-                    if (ksud != null) environment()["GHOSTLOCK_KSUD"] = ksud.absolutePath
+                    if (manager != null) environment()["GHOSTLOCK_KSUD"] = manager.file.absolutePath
                 }
             onLog("<b> starting native: ${binary.absolutePath}")
             resetRunState()
@@ -1033,21 +1037,20 @@ class AndroidGhostlockRepository(context: Context) : GhostlockRepository {
     private fun firstValidProperty(vararg keys: String): String? = keys.asSequence().firstNotNullOfOrNull { validDeviceName(systemProperty(it)) }
 
     /**
-     * First ksud binary in resolvePackages order, or null. The file name is not
-     * reliable (SukiSU Ultra renames it per release), so detection is
-     * structural — see [KsudLibrary].
+     * First manager executable in resolvePackages order, or null. KernelSU
+     * family `ksud` is matched structurally (SukiSU Ultra renames it per
+     * release, see [KsudLibrary]); SPRoot is matched by its `libapd.so` entry
+     * point and receives its own handoff in the root script.
      */
-    private fun resolveKsudPath(onLog: (String) -> Unit): File? {
-        val packages = ManagerScanner.resolvePackages(selectedManagerPackage())
-        for (packageName in packages) {
-            val dir = runCatching {
-                appContext.packageManager.getApplicationInfo(packageName, 0).nativeLibraryDir
-            }.getOrNull() ?: continue
-            val source = KsudLibrary.find(dir.let(::File)) ?: continue
-            return source
+    private fun resolveManagerExecutable(onLog: (String) -> Unit): ManagerScanner.Executable? {
+        val executable = ManagerScanner.resolveExecutable(
+            appContext.packageManager,
+            selectedManagerPackage(),
+        )
+        if (executable == null) {
+            onLog("<k> no manager executable found (ksud or SPRoot libapd.so)")
         }
-        onLog("<k> no manager app with a ksud executable found")
-        return null
+        return executable
     }
 
     private suspend fun runProcess(

@@ -99,6 +99,34 @@ namespace {
         return ok;
     }
 
+    bool test_sproot_handoff_path() {
+        reset_script();
+        script().handoff_sproot = true;
+        const auto result = run_once();
+        bool ok = true;
+        ok &= expect(result.code == ghostlock::runtime::RunCode::Completed,
+                     "sproot: pipeline should complete");
+        ok &= expect(result.stage == ghostlock::runtime::RunStage::Frontend,
+                     "sproot: terminal stage is the frontend");
+        ok &= expect(count_calls("handoff") == 1,
+                     "sproot: handoff probe ran once");
+        return ok;
+    }
+
+    bool test_sproot_handoff_failure_is_visible() {
+        reset_script();
+        script().handoff_sproot = true;
+        script().handoff_ready = false;
+        script().handoff_failed = true;
+        const auto result = run_once();
+        bool ok = true;
+        ok &= expect(result.code == ghostlock::runtime::RunCode::Completed,
+                     "sproot fail: frontend reports failure without panic");
+        ok &= expect(count_calls("handoff") == 1,
+                     "sproot fail: handoff probe ran once");
+        return ok;
+    }
+
     bool test_selinux_retry_then_w2() {
         reset_script();
         script().verify_selinux = {0, 1};
@@ -118,6 +146,8 @@ int main() {
     ok &= test_w2_retry_until_success();
     ok &= test_w2_exhausts_attempts();
     ok &= test_selinux_retry_then_w2();
+    ok &= test_sproot_handoff_path();
+    ok &= test_sproot_handoff_failure_is_visible();
     if (ok) {
         std::puts("backend_dataflow_test: ok");
         return 0;
