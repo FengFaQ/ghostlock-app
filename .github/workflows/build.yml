@@ -393,13 +393,15 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v8
         with:
-          name: GhostLock-release
-          path: dist
+          path: artifacts
           skip-decompress: true
 
       - name: Rename APK and checksum
         run: |
-          mv dist/GhostLock-release.apk dist/GhostLock-SPRoot-adapt.apk
+          mkdir -p dist
+          APK=$(find artifacts -type f -name '*.apk' | head -1)
+          test -n "$APK"
+          cp "$APK" dist/GhostLock-SPRoot-adapt.apk
           cd dist && sha256sum GhostLock-SPRoot-adapt.apk > SHA256SUMS.txt
 
       - name: Create or update sproot-adapt release
