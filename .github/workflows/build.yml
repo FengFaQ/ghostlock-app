@@ -390,6 +390,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
       - name: Download APK artifact
         uses: actions/download-artifact@v8
         with:
@@ -407,12 +412,11 @@ jobs:
       - name: Create or update sproot-adapt release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if ! gh release view sproot-adapt >/dev/null 2>&1; then
             gh release create sproot-adapt --target "${{ github.sha }}" --prerelease \
               --title "GhostLock for SPRoot (sproot-adapt)" \
               --notes "GhostLock fork adapted for SPRoot temporary-root handoff (sproot-handoff). See SHA256SUMS.txt."
-          else
-            gh release edit sproot-adapt --target "${{ github.sha }}"
           fi
           gh release upload sproot-adapt dist/GhostLock-SPRoot-adapt.apk dist/SHA256SUMS.txt --clobber
